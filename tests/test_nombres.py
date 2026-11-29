@@ -144,3 +144,66 @@ def test_api(tmp_path, monkeypatch):
         assert cl.post("/api/buscador/nombres", json={"juego": "riftbound"}).status_code == 422
         monkeypatch.setenv("FORTUNA_IMAGENES", "0")
         assert cl.get("/api/buscador", params={"q": "bolt"}).json()["cartas"][0]["img"] is None
+
+
+def test_preparar_magic_guarda_impresion_y_precio_para_la_vista_ampliada(tmp_path):
+    """Una carta de Magic que no está en ninguna colección: se pide a Scryfall, queda como 'sf:<id>' con su precio y abre la vista ampliada."""
+    from tests.test_buscador import SfFalso, carta, sid
+    falso = SfFalso(); w = "https://cards.scryfall.io/normal/front/0/0/wurm.jpg"
+    falso.prints["Gorger Wurm"] = [dict(carta("Gorger Wurm", "arb", "56", mana_cost="{3}{R}{G}", rarity="common",
+                                              prices={"eur": "0.15", "usd": "0.20", "usd_foil": "1.5"}, image_uris={"normal": w}), type_line="Creature — Wurm")]
+    app = crear_app(tmp_path / "f.db", scryfall=sf.Scryfall(transport=falso.transporte(), dormir=lambda s: None), dir_trabajos=tmp_path / "t")
+    with TestClient(app, base_url="http://testserver") as cl:
+        for malo in ({}, {"nombre": ""}, {"nombre": "x", "set": "a b"}, {"nombre": "x", "juego": "yugioh"}, {"nombre": "x", "otro": 1}):
+            assert cl.post("/api/cartas/preparar", json=malo).status_code == 422, malo
+        r = cl.post("/api/cartas/preparar", json={"nombre": "Gorger Wurm", "set": "ARB", "numero": "56"}).json()
+        assert r == {"impresion_id": "sf:" + sid("arb", "56"), "sin_red": False}
+        a = cl.get("/api/cartas/ampliada", params={"impresion_id": r["impresion_id"]}).json()
+        assert a["nombre"] == "Gorger Wurm" and a["img"] == w and a["lotes"] == [] and ["Coste", "{3}{R}{G}"] in a["campos"]
+        assert {(p["acabado"], p["moneda"], p["valor"]) for p in a["precios"]} == {("normal", "EUR", 15), ("normal", "USD", 20), ("foil", "USD", 150)}
+        n = len(falso.peticiones)
+        assert cl.post("/api/cartas/preparar", json={"nombre": "Gorger Wurm", "impresion_id": r["impresion_id"]}).json()["impresion_id"] == r["impresion_id"]
+        assert len(falso.peticiones) == n   # ya tiene precio: no se vuelve a pedir
+        assert cl.get("/api/buscador", params={"q": "gorger", "remoto": "false"}).json()["cartas"][0]["impresion_id"] == r["impresion_id"]
+        assert cl.get("/api/copias").json()["total"] == 0   # ninguna copia nueva: es caché
+        assert cl.post("/api/cartas/preparar", json={"nombre": "No Existe Jamás"}).status_code == 404
+        assert cl.post("/api/cartas/preparar", json={"nombre": "x", "impresion_id": "no-existe"}).status_code == 404
+
+
+def test_preparar_sin_red_usa_la_cache_y_pokemon_pide_su_precio(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORTUNA_JUEGOS", "mtg,pokemon,riftbound")
+    def caida(r): raise httpx.ConnectError("sin red")
+    class Tcg(TcgFalso):
+        def get(self, url, **params):
+            if "/cards/" in url: return dict(id="swsh1-178", localId="178", name="Investigación de Profesores", category="Entrenador",
+                                             pricing={"cardmarket": {"unit": "EUR", "trend": 0.3}}, variants={"normal": True})
+            return super().get(url, **params)
+    app = crear_app(tmp_path / "f.db", scryfall=sf.Scryfall(transport=httpx.MockTransport(caida), dormir=lambda s: None), dir_trabajos=tmp_path / "t", clientes={"pokemon": Tcg()})
+    with TestClient(app, base_url="http://testserver") as cl:
+        c = db.conectar(tmp_path / "f.db")
+        with c: c.execute("INSERT INTO carta_scryfall VALUES (?,?,?,?,?)", ("11111111-2222-3333-4444-555555555555", "arb", "56", json.dumps(dict(name="Gorger Wurm", tl="Creature", mc="{3}{R}{G}", ot="")), db.ahora()))
+        r = cl.post("/api/cartas/preparar", json={"nombre": "Gorger Wurm"}).json()
+        assert r == {"impresion_id": "sf:11111111-2222-3333-4444-555555555555", "sin_red": True}
+        assert cl.get("/api/cartas/ampliada", params={"impresion_id": r["impresion_id"]}).json()["precios"] == []   # sin red: sin precio, y se dice
+        poner(c, "pokemon", "pk:swsh1-178", "Investigación de Profesores", "swsh1", "178", 0, dict(name="Investigación de Profesores", lang="es"))
+        with c: c.execute("UPDATE impresion SET ext_id='swsh1-178' WHERE gathers_id='pk:swsh1-178'"); c.execute("UPDATE carta_ext SET ext_id='swsh1-178' WHERE ext_id='pk:swsh1-178'")
+        r = cl.post("/api/cartas/preparar", json={"juego": "pokemon", "nombre": "x", "impresion_id": "pk:swsh1-178"}).json()
+        a = cl.get("/api/cartas/ampliada", params={"impresion_id": "pk:swsh1-178"}).json()
+        assert r["impresion_id"] == "pk:swsh1-178" and [(p["moneda"], p["valor"]) for p in a["precios"]] == [("EUR", 30)]
+        assert cl.post("/api/cartas/preparar", json={"juego": "riftbound", "nombre": "Jinx"}).status_code == 422   # su catálogo ya está en local
+
+
+def test_sin_salida_a_mtgjson_usa_el_atomiccards_copiado_a_mano(c, tmp_path):
+    """Red que bloquea mtgjson.com: «Descargar nombres» usa AtomicCards.json.gz (o .json) de la carpeta de la BD, con el mismo procesado."""
+    def bloqueada(r): raise httpx.ConnectError("bloqueado")
+    t = httpx.MockTransport(bloqueada)
+    with pytest.raises(nm.NombresError, match="cópialo a la carpeta de datos"): nm.descargar(c, "mtg", t)   # sin fichero: lo explica
+    (tmp_path / "AtomicCards.json").write_text(json.dumps(ATOMIC), encoding="utf-8")
+    e = nm.descargar(c, "mtg", t)
+    assert e["origen"] == "MTGJSON (fichero local AtomicCards.json)" and e["idiomas"] == ["de", "es", "fr", "ja"] and "carpeta de datos" in e["ayuda"]
+    (tmp_path / "AtomicCards.json.gz").write_bytes(gz({"data": {"Lightning Bolt": ATOMIC["data"]["Lightning Bolt"]}}))   # .gz va primero
+    assert nm.descargar(c, "mtg", t)["cartas"] == 1 and nm.buscar(c, "mtg", "rayo")["cartas"][0]["nombre"] == "Lightning Bolt"
+    (tmp_path / "AtomicCards.json.gz").write_bytes(b"roto")
+    with pytest.raises(nm.NombresError, match="no se pudo leer"): nm.descargar(c, "mtg", t)
+    assert nm.estado(c, "mtg")["cartas"] == 1   # se conserva lo anterior
+    with pytest.raises(nm.NombresError): nm.descargar(c, "pokemon", cliente=type("Caido", (), {"get": lambda self, url, **k: (_ for _ in ()).throw(rb.NoDisponible("x"))})())

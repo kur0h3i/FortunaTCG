@@ -396,7 +396,7 @@ function ampliar(i, fija) {
       h('div', { class: 'cimg zimg' }, img || h('span', { class: 'cimg-txt', translate: 'no' }, d.nombre)),
       h('div', { class: 'zinfo' }, dl, h('h3', null, 'Precio'), precios, mz, h('div', { class: 'qrows' }, deseada(d.nombre, 'z', otra)),
         J.clave === 'mtg' ? null : h('p', { class: 'small' }, 'Deseadas solo existe para Magic por ahora.'), h('h3', null, 'Tus lotes'),
-        d.lotes.length ? lotes : h('p', { class: 'small' }, 'Ya no tienes ningún lote de esta carta.'), todosFuera,
+        d.lotes.length ? lotes : h('p', { class: 'small' }, 'No tienes ningún lote de esta carta.'), todosFuera,
         cps.length ? [h('h3', null, 'Compras'), compras({ filas: cps })] : null)),
       [paso(-1, 'Anterior', 'back'), paso(1, 'Siguiente', null)]);
     dlg.querySelector('form').classList.add('wide');
@@ -813,7 +813,8 @@ function vista(r) {
 }
 
 /* Buscador global de cartas (barra superior o «/»), en el juego activo: por nombre en cualquier idioma del que haya datos
-   (/api/buscador). Elegir una carta abre la vista ampliada; si Fortuna aún no tiene esa impresión, una ficha corta con «Deseadas» (Magic). */
+   (/api/buscador). Elegir una carta abre la vista ampliada (con /api/cartas/preparar si no está en ninguna colección); solo si no hay
+   ninguna impresión, una ficha corta con «Deseadas» (Magic). */
 var BQ = { juego: null, q: '' };   // la última búsqueda: al volver a abrir el buscador sigue ahí
 var LANG = { zhs: 'zh-Hans', zht: 'zh-Hant' };
 function buscador() {
@@ -867,7 +868,7 @@ function buscador() {
     idi.textContent = '';
     var ls = e.idiomas.filter(function (l) { return l !== 'en' && !(l === 'es' && J.clave === 'pokemon'); }).map(function (l) { return (IDN[l] || l).toLowerCase(); }), base = J.clave === 'pokemon' ? 'español e inglés' : 'inglés';
     if (!e.descargable) { idi.appendChild(h('p', null, J.nombre + ': sus datos solo traen nombres en inglés. Se busca sin tildes, mayúsculas ni signos.')); return; }
-    idi.appendChild(h('p', null, ls.length ? 'Se busca en ' + base + ' y además en ' + ls.join(', ') + '. Nombres de ' + e.fuente.split(' (')[0] + ': ' + U.fecha(e.fecha) + '.'
+    idi.appendChild(h('p', null, ls.length ? 'Se busca en ' + base + ' y además en ' + ls.join(', ') + '. Nombres de ' + (e.origen || e.fuente).replace(/ \([^)]*~[^)]*\)$/, '') + ': ' + U.fecha(e.fecha) + '.'
       : 'Ahora solo se busca en ' + base + ', entre las cartas que Fortuna conoce. Para buscar en otros idiomas, descarga los nombres de ' + e.fuente + '.'));
     var b = U.btn(ls.length ? 'Actualizar nombres' : 'Descargar nombres en otros idiomas', { icon: 'download', cls: ls.length ? 'quiet' : '', key: 'bq-descargar', on: function () {
       b.disabled = true; b.setAttribute('aria-busy', 'true'); b.lastChild.textContent = 'Descargando… (puede tardar un minuto)';
@@ -878,18 +879,18 @@ function buscador() {
       });
     } });
     idi.appendChild(b);
+    if (e.ayuda) idi.appendChild(h('p', { class: 'bq-ayuda' }, e.ayuda));
   }
-  function elegir(x) {
-    if (x.impresion_id) return ampliarImpresion(x.impresion_id, 'buscar');
-    if (J.clave === 'riftbound') return fichaCorta(x, []);
-    nota.textContent = 'Buscando impresiones de ' + x.nombre + '…';
-    U.api('/api/cartas/impresiones?' + new URLSearchParams({ nombre: x.nombre, juego: J.clave }).toString()).then(function (r) {
-      var l = r.ok ? r.data.impresiones : [], con = l.filter(function (y) { return y.impresion_id; })[0];
-      if (con) return ampliarImpresion(con.impresion_id, 'buscar');   // Pokémon la guarda al pedirla
-      fichaCorta(x, l, r.ok ? null : U.errText(r));
+  function elegir(x) {   // la vista ampliada de siempre; si la carta no está en ninguna colección, Fortuna guarda antes su impresión y su precio
+    if (J.clave === 'riftbound') return x.impresion_id ? ampliarImpresion(x.impresion_id, 'buscar') : fichaCorta(x, []);   // su catálogo ya está en local
+    nota.textContent = 'Abriendo ' + x.nombre + '…';
+    U.post('/api/cartas/preparar', { juego: J.clave, nombre: x.nombre, set: x.set || null, numero: x.numero || null, impresion_id: x.impresion_id || null }).then(function (r) {
+      if (!r.ok) return fichaCorta(x, [], U.errText(r));
+      if (r.data.sin_red) U.toast('Sin conexión: se ve lo que Fortuna ya tenía guardado (puede faltar el precio).');
+      ampliarImpresion(r.data.impresion_id, 'buscar');
     });
   }
-  function fichaCorta(x, l, err) {   // Magic: una carta que no tienes y cuya impresión Fortuna aún no tiene, así que no hay vista ampliada
+  function fichaCorta(x, l, err) {   // sin ninguna impresión (sin red y sin caché): no hay vista ampliada
     var img = (l.filter(function (y) { return y.img; })[0] || x).img;
     nota.textContent = err || (l.length ? U.plural(l.length, 'impresión', 'impresiones') + ' de ' + x.nombre + '.' : 'Fortuna aún no tiene ninguna impresión de ' + x.nombre + '.');
     ficha.textContent = '';

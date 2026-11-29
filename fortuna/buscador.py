@@ -1,6 +1,6 @@
 """Buscador de cartas para dar de alta copias: primero en la caché local (carta_scryfall) y, si hace falta y hay red, en
 Scryfall. Sin red solo encuentra lo que Fortuna ya conoce y lo dice con sin_red. No importa httpx: la red es cosa de scryfall.py."""
-from . import coleccion as col, db, scryfall as sf
+from . import coleccion as col, db, precios as pr, scryfall as sf
 
 MAX_NOMBRES, MIN_LOCAL = 20, 5
 
@@ -39,3 +39,35 @@ def impresiones(c, cliente, nombre):
                       "WHERE juego='mtg' AND set_code=? AND collector=? LIMIT 1", (real, s, num)).fetchone()
         out.append(dict(scryfall_id=real, set=s.upper(), numero=num, nombre=nom, impresion_id=e[0] if e else None, img=img))
     return dict(impresiones=out, sin_red=sin_red)
+
+
+def preparar(c, cliente, nombre, set_=None, numero=None, impresion_id=None):
+    """Para abrir la vista ampliada de una carta que quizá no está en ninguna colección (buscador global): pide sus impresiones a Scryfall
+    (como impresiones()), elige la pedida (impresion_id o set+número; si no, la primera con imagen), le da clave de impresión ('sf:<id>',
+    como hace precios.actualizar con los deseos) y guarda su precio de esa misma respuesta. Sin red, lo que ya esté en la caché (sin
+    precio nuevo). Si ya tiene precio, no pide nada. {impresion_id (None si no hay ninguna), sin_red}."""
+    if impresion_id:
+        r = c.execute("SELECT set_code, collector FROM impresion WHERE gathers_id=? AND juego='mtg'", (impresion_id,)).fetchone()
+        if not r: raise col.ColeccionError(404, "carta desconocida")
+        if c.execute("SELECT 1 FROM precio WHERE impresion_id=?", (impresion_id,)).fetchone(): return dict(impresion_id=impresion_id, sin_red=False)
+        set_, numero = r
+    sin_red, cartas = False, []
+    try: cartas = cliente.impresiones(nombre.strip())
+    except sf.ScryfallNoDisponible: sin_red = True
+    if cartas: sf.guardar(c, cartas)
+    if not (set_ and numero):
+        x = next((x for x in cartas if x.get("img")), cartas[0] if cartas else None)
+        r = (x["s"], x["n"]) if x else c.execute("SELECT set_code, collector FROM carta_scryfall WHERE json_extract(datos,'$.name')=? "
+                                                 "ORDER BY json_extract(datos,'$.img') IS NULL, set_code LIMIT 1", (nombre.strip(),)).fetchone()
+        if not r: return dict(impresion_id=None, sin_red=sin_red)
+        set_, numero = r
+    set_ = set_.lower()
+    imp = impresion_id or (c.execute("SELECT gathers_id FROM impresion WHERE juego='mtg' AND set_code=? AND collector=? LIMIT 1", (set_, numero)).fetchone() or [None])[0]
+    if not imp:
+        s = c.execute("SELECT scryfall_id FROM carta_scryfall WHERE set_code=? AND collector=?", (set_, numero)).fetchone()
+        try: imp = col.impresion_de_scryfall(c, s[0]) if s else None
+        except col.ColeccionError: imp = None   # la semilla sin scryfall_id real
+    x = next((x for x in cartas if x["s"] == set_ and x["n"] == numero), None)
+    if imp and x and x.get("_pr"):
+        with c: pr.fijar(c, imp, x["_pr"], db.ahora())
+    return dict(impresion_id=imp, sin_red=sin_red)

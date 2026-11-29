@@ -576,7 +576,7 @@ const SP = process.argv[2];
     await page.keyboard.press('/'); await page.waitForSelector('dialog[open] #bq');
     ok(await page.evaluate(() => document.activeElement.id) === 'bq', 'buscador: «/» lo abre con el foco en el campo');
     await page.fill('#bq', 'cola de fenix'); await espera(/Ninguna carta/);
-    ok(await page.locator('[data-key=bq-descargar]').count() === 1 && /solo se busca en inglés/.test(await page.locator('#bq-idi').innerText()), 'buscador: sin nombres traducidos lo dice y ofrece descargarlos');
+    ok(await page.locator('[data-key=bq-descargar]').count() === 1 && /solo se busca en inglés/.test(await page.locator('#bq-idi').innerText()) && /bloquea mtgjson\.com[\s\S]*cópialo a la carpeta de datos/.test(await page.locator('#bq-idi').innerText()), 'buscador: sin nombres traducidos lo dice y ofrece descargarlos');
     await page.click('[data-key=bq-descargar]'); await espera(/1 carta:/);
     const primera = () => page.locator('#bq-res .bq-it >> nth=0').innerText();
     ok(/Phoenix Down/.test(await primera()) && /Cola de fénix · Español/.test(await primera()) && /×\d/.test(await primera()), 'buscador: «cola de fenix» (sin tilde) encuentra Phoenix Down, con sus copias');
@@ -594,9 +594,13 @@ const SP = process.argv[2];
     await fotos('2-ampliada', CAPB);
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
     ok(await page.locator('dialog[open]').count() === 0 && await page.evaluate(() => document.activeElement.dataset.key) === 'buscar', 'buscador: Esc cierra y el foco vuelve al botón de la barra');
-    await page.click('[data-key=buscar]'); await page.fill('#bq', 'blitzschlag'); await page.waitForFunction(() => /Lightning Bolt/.test((document.querySelector('#bq-res .bq-it') || {}).innerText || '')); await page.click('[data-key=bq-0]'); await page.waitForSelector('#bq-ft');
-    ok(/No la tienes/.test(await page.locator('.bq-ficha').innerText()) && await page.locator('[data-key=bq-desear]').count() === 1, 'buscador: una carta sin impresión guardada da una ficha corta con «Añadir a deseados»');
-    await fotos('3-ficha-corta', CAPB); await page.keyboard.press('Escape');
+    await page.click('[data-key=buscar]'); await page.fill('#bq', 'blitzschlag'); await page.waitForFunction(() => /Lightning Bolt/.test((document.querySelector('#bq-res .bq-it') || {}).innerText || '')); await page.evaluate(() => { document.getElementById('toast').hidden = true; });   // el «Sin conexión» de Phoenix Down (e2e sin red), no de esta
+    await page.click('[data-key=bq-0]'); await page.waitForSelector('dialog[open] .zoom');
+    ok(await page.locator('#toast').isHidden(), 'buscador: Lightning Bolt llega de Scryfall (falso): sin aviso de «sin conexión»');
+    const zt = await page.locator('dialog .zoom').innerText();
+    ok(/Lightning Bolt/.test(await page.locator('#dlg-t').innerText()) && /Normal: 1,20\s€/.test(zt) && /Instant/.test(zt) && /No tienes ningún lote/.test(zt) && await page.locator('[data-key=wmas-z]').count() === 1,
+      'buscador: una carta que no tienes abre la misma vista ampliada, con su precio y «Deseadas»');
+    await fotos('3-no-la-tienes', CAPB); await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 390, height: 844 }); await listo();
     const bb = await page.locator('[data-key=buscar]').boundingBox();
     ok(bb && bb.width >= 44 && bb.height >= 44 && bb.y < 80, 'buscador en móvil: botón de 44 px en la barra superior');

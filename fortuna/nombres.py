@@ -95,6 +95,22 @@ def _descargar_mtg(transport=None) -> dict:
         raise NombresError(f"el fichero de MTGJSON no se pudo leer ({type(e).__name__})")
 
 
+LOCALES = ("AtomicCards.json.gz", "AtomicCards.json")   # copiados a mano junto a la BD cuando la red del servidor bloquea mtgjson.com
+AYUDA_LOCAL = "Si tu red bloquea mtgjson.com, descarga AtomicCards.json.gz desde otro dispositivo y cópialo a la carpeta de datos (junto a la BD)."
+
+
+def _local_mtg(carpeta):
+    """(nombre del fichero, cartas) del AtomicCards copiado a mano en la carpeta de la BD, o None si no hay. NombresError si no se lee."""
+    for n in LOCALES:
+        f = carpeta / n
+        if not f.is_file(): continue
+        try:
+            with (gzip.open(f, "rt", encoding="utf-8") if n.endswith(".gz") else open(f, encoding="utf-8")) as fp: return n, extraer_mtg(fp)
+        except (OSError, EOFError, zlib.error, UnicodeDecodeError) as e:
+            raise NombresError(f"{n} (en la carpeta de datos) no se pudo leer ({type(e).__name__})") from None
+    return None
+
+
 def _descargar_pokemon(cliente) -> dict:
     """Las listas de TCGdex por idioma, emparejadas por id. El nombre principal es el de es (o el de en): el que guarda pokemon.py."""
     from .juegos import pokemon as pk, riftbound as rb
@@ -120,10 +136,17 @@ def descargar(c, juego, transport=None, cliente=None) -> dict:
     ruta = ruta_de(c, juego)
     if juego not in DESCARGABLE: raise NombresError("los datos de este juego solo traen nombres en inglés: no hay nada que descargar")
     if ruta is None: raise NombresError("la BD está en memoria: no hay dónde guardar los nombres")
-    cartas = _descargar_mtg(transport) if juego == "mtg" else _descargar_pokemon(cliente)
+    fuente = DESCARGABLE[juego]
+    if juego == "mtg":
+        try: cartas = _descargar_mtg(transport)
+        except NombresError as e:   # sin salida a mtgjson.com (o fichero roto): el AtomicCards copiado a mano, si lo hay
+            local = _local_mtg(ruta.parent)
+            if not local: raise NombresError(f"{e}. {AYUDA_LOCAL}") from None
+            fuente, cartas = f"MTGJSON (fichero local {local[0]})", local[1]
+    else: cartas = _descargar_pokemon(cliente)
     if not cartas: raise NombresError("la descarga no trae cartas: se conservan los nombres anteriores")
     tmp = ruta.with_suffix(".tmp")
-    tmp.write_text(json.dumps(dict(fecha=db.ahora(), fuente=DESCARGABLE[juego], cartas=cartas), ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(dict(fecha=db.ahora(), fuente=fuente, cartas=cartas), ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, ruta)
     return estado(c, juego)
 
@@ -143,7 +166,7 @@ def _leer(ruta):
             for l, ns in (e.get("n") or {}).items():
                 idi[l] = idi.get(l, 0) + 1
                 for x in ns: entra(x, p, l)
-        _cache[ruta] = (m, (d.get("fecha"), cartas, idi, ix))
+        _cache[ruta] = (m, (d.get("fecha"), cartas, idi, ix, d.get("fuente")))
     return _cache[ruta][1]
 
 
@@ -151,7 +174,7 @@ def estado(c, juego) -> dict:
     """Lo que la pantalla enseña de los nombres traducidos de un juego."""
     d = _leer(ruta_de(c, juego))
     return dict(descargable=juego in DESCARGABLE, fuente=DESCARGABLE.get(juego), fecha=d[0] if d else None, cartas=len(d[1]) if d else 0,
-                idiomas=sorted(d[2]) if d else [])
+                idiomas=sorted(d[2]) if d else [], origen=d[4] if d else None, ayuda=AYUDA_LOCAL if juego == "mtg" else None)
 
 
 # ---------- búsqueda ----------

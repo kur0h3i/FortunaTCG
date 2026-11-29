@@ -18,6 +18,7 @@ basicas = disp.BAS
 def moneda(): return pr.moneda()
 def buscar(c, cliente, q): return bs.buscar(c, cliente, q)
 def impresiones(c, cliente, nombre): return bs.impresiones(c, cliente, nombre)
+def preparar(c, cliente, nombre, set_=None, numero=None, impresion_id=None): return bs.preparar(c, cliente, nombre, set_, numero, impresion_id)
 def actualizar_precios(c, cliente, forzar=False): return pr.actualizar(c, cliente, forzar=forzar)
 
 

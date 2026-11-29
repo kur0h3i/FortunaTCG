@@ -955,3 +955,4 @@ fieldset.gx-f[disabled] > :not(legend):not(p) { opacity: .55; }
 .bq-ficha h3 { font: var(--h3); }
 .bq-ficha > div { display: grid; gap: var(--s-1); justify-items: start; }
 .bq-b .ic { color: var(--game-accent); }
+.bq-idi .bq-ayuda { flex-basis: 100%; }

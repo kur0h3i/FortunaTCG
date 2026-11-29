@@ -10,7 +10,13 @@ from fortuna.scryfall import ScryfallNoDisponible
 class Sf:   # sin red: la búsqueda tira de las cartas que ya conoce Fortuna
     def coleccion(self, ids): return [], []
     def autocompletar(self, q): raise ScryfallNoDisponible("sin red (e2e)")
-    def impresiones(self, nombre): raise ScryfallNoDisponible("sin red (e2e)")
+    def impresiones(self, nombre):   # solo Lightning Bolt (buscador: una carta que no tienes abre la vista ampliada con su precio)
+        if nombre != RAYO["name"]: raise ScryfallNoDisponible("sin red (e2e)")
+        from fortuna.scryfall import convertir
+        return [dict(convertir(RAYO), _sid=RAYO["id"])]
+RAYO = dict(object="card", id="d5d5f6a2-0000-4000-8000-00000000b017", name="Lightning Bolt", set="m10", collector_number="146", type_line="Instant",
+            mana_cost="{R}", cmc=1, rarity="common", oracle_text="Lightning Bolt deals 3 damage to any target.", color_identity=["R"], colors=["R"],
+            prices={"eur": "1.20", "usd": "1.45", "eur_foil": "6.50"})
 d = Path(sys.argv[1]); d.mkdir(exist_ok=True)
 if "riftbound" in os.environ.get("FORTUNA_JUEGOS", ""):   # catálogo de juguete de Riftbound (sin red): el de los tests
     from fortuna import db

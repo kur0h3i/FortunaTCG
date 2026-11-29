@@ -60,12 +60,16 @@ def actualizar(c, cliente, forzar=False) -> dict:
         for x in cartas:
             pr = x.get("_pr") or {}
             for (imp,) in c.execute("SELECT gathers_id FROM impresion WHERE juego='mtg' AND set_code=? AND collector=?", (x["s"], x["n"])).fetchall():
-                c.execute("DELETE FROM precio WHERE impresion_id=? AND fuente=?", (imp, FUENTE))
-                c.executemany("INSERT INTO precio VALUES (?,?,?,?,?,?)", [(imp, a, m, v, FUENTE, t) for (a, m), k in CAMPO.items()
-                                                                          if (v := centimos(pr.get(k))) is not None])
+                fijar(c, imp, pr, t)
         c.execute("INSERT OR REPLACE INTO ajuste VALUES ('precios_mtg', ?)", (t,))
         guardar_diario(c)
     return dict(al_dia=True, fecha=t, pedidas=len(cartas), no_encontradas=len(nf), aviso=None)
+
+
+def fijar(c, imp, pr, t):
+    """Sustituye los precios de Scryfall de una impresión por los de `prices` (sin transacción propia: la pone el llamador)."""
+    c.execute("DELETE FROM precio WHERE impresion_id=? AND fuente=?", (imp, FUENTE))
+    c.executemany("INSERT INTO precio VALUES (?,?,?,?,?,?)", [(imp, a, m, v, FUENTE, t) for (a, m), k in CAMPO.items() if (v := centimos(pr.get(k))) is not None])
 
 
 def valor(c, mon=None) -> dict:

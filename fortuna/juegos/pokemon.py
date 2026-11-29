@@ -163,6 +163,30 @@ def impresiones(c, cliente, nombre):
     return dict(impresiones=out, sin_red=sin_red)
 
 
+def preparar(c, cliente, nombre, set_=None, numero=None, impresion_id=None):
+    """Para abrir la vista ampliada desde el buscador global: la impresión (la pedida o, por nombre, la primera de impresiones()) y, si
+    aún no tiene precio, su ficha con precios de TCGdex (1 petición). Sin red, la vista se abre con lo guardado. {impresion_id, sin_red}."""
+    sin_red = False
+    if not impresion_id:
+        r = impresiones(c, cliente, nombre); sin_red = r["sin_red"]
+        impresion_id = next((x["impresion_id"] for x in r["impresiones"] if not set_ or (x["set"] == set_.upper() and x["numero"] == numero)),
+                            next((x["impresion_id"] for x in r["impresiones"]), None))
+        if not impresion_id: return dict(impresion_id=None, sin_red=sin_red)
+    f = c.execute("SELECT i.ext_id, COALESCE(json_extract(e.datos,'$.lang'),'es') FROM impresion i LEFT JOIN carta_ext e ON e.juego='pokemon' AND e.ext_id=i.ext_id "
+                  "WHERE i.gathers_id=? AND i.juego='pokemon'", (impresion_id,)).fetchone()
+    if not f: raise col.ColeccionError(404, "carta desconocida")
+    if f[0] and not c.execute("SELECT 1 FROM precio WHERE impresion_id=?", (impresion_id,)).fetchone():
+        try: y = _ficha(cliente, f[0], f[1])
+        except rb.NoDisponible: y, sin_red = None, True   # NoEncontrada también: se abre con lo guardado
+        if y:
+            t = db.ahora()
+            with c:
+                _guardar(c, [y])
+                c.execute("DELETE FROM precio WHERE impresion_id=? AND fuente=?", (impresion_id, fuente))
+                c.executemany("INSERT INTO precio VALUES (?,?,?,?,?,?)", [(impresion_id, a, m, v, fuente, t) for (a, m), v in y["precios"].items()])
+    return dict(impresion_id=impresion_id, sin_red=sin_red)
+
+
 def _ficha(cliente, ext_id, lang="es"):
     """La ficha completa en su idioma (o en el otro si en ese no está), o None si no tiene forma de carta. NoEncontrada si no está."""
     for l in dict.fromkeys((lang, *IDIOMAS)):

@@ -70,6 +70,11 @@ class MetaFormato(Cuerpo): formato: Literal["mod", "std", "pio", "leg", "pau", "
 JUEGO = r"^[a-z]{2,12}$"   # que esté activo lo comprueba juego_() (422)
 class Forzar(Cuerpo): forzar: bool = False; juego: str = Field("mtg", pattern=JUEGO)
 class DeJuego(Cuerpo): juego: str = Field("mtg", pattern=JUEGO)
+class Preparar(DeJuego):
+    nombre: str = Field(min_length=1, max_length=200)
+    set: str | None = Field(None, pattern=r"^[A-Za-z0-9.-]{1,20}$")
+    numero: str | None = Field(None, pattern=r"^[A-Za-z0-9.!*★-]{1,15}$")
+    impresion_id: str | None = Field(None, min_length=1, max_length=100)
 class CrearPrecon(Cuerpo):
     formato: Literal[pc.FORMATOS]
     marcar_construido: bool = False
@@ -455,6 +460,18 @@ def crear_app(ruta_db=None, gathers=None, colecciones=None, scryfall=None, gesto
             except ValueError as e: raise col.ColeccionError(422, str(e)) from None
             if not imagenes(juego):
                 for x in r["cartas"]: x["img"] = None
+            return r
+        return colecciones_(hacer)
+
+    @app.post("/api/cartas/preparar")
+    def cartas_preparar(req: Request, b: Preparar, c=C):
+        """Buscador global: deja lista para la vista ampliada una carta que quizá no está en ninguna colección (impresión y precio de la
+        fuente del juego, guardados como caché). Riftbound no lo necesita: su catálogo y sus precios ya están en local."""
+        def hacer():
+            m = juego_(b.juego)
+            if not hasattr(m, "preparar"): raise col.ColeccionError(422, "este juego ya tiene todo su catálogo en local")
+            r = m.preparar(c, cliente(req.app, b.juego), b.nombre, b.set, b.numero, b.impresion_id)
+            if r["impresion_id"] is None: raise col.ColeccionError(404, "Fortuna aún no tiene ninguna impresión de esa carta" + (" (sin conexión)" if r["sin_red"] else ""), sin_red=r["sin_red"])
             return r
         return colecciones_(hacer)
 

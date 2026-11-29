@@ -203,7 +203,7 @@ def impresiones(c, cliente, nombre):
 
 
 def actualizar_precios(c, cliente, forzar=False) -> dict:
-    """Catálogo (si tiene más de 7 días) y precio de mercado de TCGplayer (tcgcsv, USD) de lo que tiene copias: 1 petición de grupos y 1
+    """Catálogo (si tiene más de 7 días) y precio de mercado de TCGplayer (tcgcsv, USD) de todo el catálogo si tienes alguna copia: 1 petición de grupos y 1
     por grupo, como mucho cada 24 h. Si una fuente cae, se quedan el catálogo y los precios guardados, con su fecha, y se avisa."""
     aviso = None
     # el catálogo primero, antes del corte de «precios de hoy»: si es de otra VERSION_CATALOGO o tiene más de 7 días se baja aunque los
@@ -214,8 +214,10 @@ def actualizar_precios(c, cliente, forzar=False) -> dict:
     if not forzar and fecha and datetime.fromisoformat(fecha) > datetime.now(timezone.utc) - pr.VIGENCIA:
         return dict(al_dia=True, fecha=fecha, pedidas=0, aviso=aviso)
     tcg = {}
-    for imp, t in c.execute("SELECT gathers_id, tcgplayer_id FROM impresion WHERE juego='riftbound' AND tcgplayer_id IS NOT NULL "
-                            "AND gathers_id IN (SELECT impresion_id FROM copia)"):
+    # sin copias no se pide nada; con alguna, el precio de todo el catálogo: tcgcsv da el grupo entero igual (mismas peticiones), y así el
+    # buscador enseña lo que cuesta una carta que no tienes
+    hay = c.execute("SELECT 1 FROM copia p JOIN impresion i ON i.gathers_id=p.impresion_id WHERE i.juego='riftbound' LIMIT 1").fetchone()
+    for imp, t in c.execute("SELECT gathers_id, tcgplayer_id FROM impresion WHERE juego='riftbound' AND tcgplayer_id IS NOT NULL") if hay else ():
         tcg.setdefault(t, []).append(imp)
     if not tcg: return dict(al_dia=True, fecha=fecha, pedidas=0, aviso=aviso)
     filas = {}
@@ -235,8 +237,9 @@ def actualizar_precios(c, cliente, forzar=False) -> dict:
         c.executemany("INSERT INTO precio VALUES (?,?,'USD',?,?,?)", [(i, a, v, fuente, t) for (i, a), v in filas.items()])
         c.execute("INSERT OR REPLACE INTO ajuste VALUES ('precios_riftbound', ?)", (t,))
         pr.guardar_diario(c)
-    con_precio = {i for i, _ in filas}
-    return dict(al_dia=True, fecha=t, pedidas=len(tcg), no_encontradas=sum(1 for l in tcg.values() if not con_precio & set(l)), aviso=aviso)
+    con_precio, mias = {i for i, _ in filas}, {r[0] for r in c.execute("SELECT impresion_id FROM copia")}
+    tuyas = [set(l) for l in tcg.values() if mias & set(l)]   # el informe cuenta lo que tienes, como antes; el resto es para el buscador
+    return dict(al_dia=True, fecha=t, pedidas=len(tuyas), no_encontradas=sum(1 for l in tuyas if not con_precio & l), aviso=aviso)
 
 
 def _partir(num):
