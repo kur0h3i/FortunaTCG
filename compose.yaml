@@ -1,0 +1,20 @@
+# Antes del primer arranque: cp .env.example .env && mkdir data && sudo chown 10001 data
+services:
+  fortuna:
+    build: .
+    container_name: fortuna
+    restart: unless-stopped
+    ports: ["127.0.0.1:8120:8000"]   # solo este equipo; sin login: no lo publiques a internet (ver README, Seguridad)
+    env_file: [.env]
+    environment:
+      FORTUNA_DB: /data/fortuna.db
+    volumes: ["./data:/data"]
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 1.0
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}

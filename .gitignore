@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+venv/
+.venv/
+*.pkl
+*.db
+*.db-*
+*.bak
+data/
+.env
+.env.*
+!.env.example
