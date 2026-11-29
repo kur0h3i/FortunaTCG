@@ -8,6 +8,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      etiqueta:
+        description: "Etiqueta de una release ya creada (p. ej. v0.1.0) a la que adjuntar el .zip; vacío = solo artefacto"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -64,7 +69,7 @@ jobs:
           retention-days: 30
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.etiqueta != '')
     needs: construir
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -77,5 +82,10 @@ jobs:
       - name: Crear la release
         env:
           GH_TOKEN: ${{ github.token }}
-          ETIQUETA: ${{ github.ref_name }}
-        run: gh release create "$ETIQUETA" Fortuna-windows.zip Fortuna-windows.zip.sha256 --repo "$GITHUB_REPOSITORY" --title "Fortuna $ETIQUETA" --notes "Fortuna de escritorio para Windows. Descomprime Fortuna-windows.zip y abre Fortuna\\Fortuna.exe (ver LEEME.md)."
+          ETIQUETA: ${{ inputs.etiqueta || github.ref_name }}
+        run: |
+          if gh release view "$ETIQUETA" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$ETIQUETA" Fortuna-windows.zip Fortuna-windows.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$ETIQUETA" Fortuna-windows.zip Fortuna-windows.zip.sha256 --repo "$GITHUB_REPOSITORY" --title "Fortuna $ETIQUETA" --notes "Fortuna de escritorio para Windows. Descomprime Fortuna-windows.zip y abre Fortuna\\Fortuna.exe (ver LEEME.md)."
+          fi
