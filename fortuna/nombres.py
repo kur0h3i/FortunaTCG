@@ -9,7 +9,7 @@ Solo GET (combos.py hace lo mismo con su fichero); la descarga solo ocurre cuand
 import gzip, json, os, re, tempfile, zlib
 from pathlib import Path
 import httpx
-from . import db
+from . import db, precios as pr, scryfall as sf
 
 ATOMIC = "https://mtgjson.com/api/v5/AtomicCards.json.gz"
 CABECERAS = {"User-Agent": "Fortuna/0.1 (gestor personal de mazos)"}
@@ -242,3 +242,39 @@ def buscar(c, juego, q, limite=20, remoto=None) -> dict:
         out += [dict(nombre=n, coincide=None, tipo=None, set=None, set_nombre=None, numero=None, img=None, impresion_id=None, copias=0) for n in extra][:max(0, limite - len(out))]
         total += len(extra)
     return dict(cartas=out, total=total, sin_red=sin_red, aviso=aviso, nombres=estado(c, juego))
+
+
+def impresiones(c, juego, nombre, mod, cliente, limite=60) -> dict:
+    """Todas las impresiones de una carta (el nombre principal de buscar()), para elegir cuál ver: las de la fuente del juego (Magic:
+    Scryfall, en su orden, de la más nueva a la más vieja; Pokémon: TCGdex) más las guardadas, o las variantes del catálogo local en
+    Riftbound. Cada una con imagen, set, número, rareza, precio si se conoce (el guardado o, en Magic, el de la respuesta de Scryfall) y tus
+    copias. Sin red, las guardadas (sin_red). {impresiones<=limite, total, sin_red, moneda}."""
+    mon = "USD" if juego == "riftbound" else pr.moneda()
+    if juego == "riftbound":
+        filas, sin_red = [dict(scryfall_id=None, set=s.upper(), numero=n, nombre=nom, impresion_id=g, img=(json.loads(d) if d else {}).get("img")) for g, s, n, nom, d in c.execute(
+            "SELECT i.gathers_id, i.set_code, i.collector, i.nombre, e.datos FROM impresion i LEFT JOIN carta_ext e ON e.juego=i.juego AND e.ext_id=i.ext_id "
+            "WHERE i.juego='riftbound' AND COALESCE(i.clave, i.nombre)=? ORDER BY i.set_code, CAST(i.collector AS INTEGER), i.collector, i.nombre", (nombre,))], False
+    else:
+        r = mod.impresiones(c, cliente, nombre); filas, sin_red = r["impresiones"], r["sin_red"]
+    sfx = {}   # Magic: orden y precios de la respuesta de Scryfall, que el cliente guarda 24 h en memoria (no vuelve a salir a la red)
+    if juego == "mtg" and not sin_red:
+        try: sfx = {(x["s"].upper(), x["n"]): (i, x.get("_pr") or {}) for i, x in enumerate(cliente.impresiones(nombre.strip()))}
+        except sf.ScryfallNoDisponible: pass
+    if juego == "mtg":
+        copias = {(s.upper(), n): q for s, n, q in c.execute("SELECT i.set_code, i.collector, SUM(p.cantidad) FROM copia p JOIN impresion i ON i.gathers_id=p.impresion_id "
+                                                              "WHERE i.juego='mtg' GROUP BY 1, 2")}
+    else: copias = dict(c.execute("SELECT impresion_id, SUM(cantidad) FROM copia GROUP BY 1"))
+    out = []
+    for x in filas:
+        g = x["impresion_id"]
+        if juego == "mtg": d = c.execute("SELECT datos FROM carta_scryfall WHERE set_code=? AND collector=?", (x["set"].lower(), x["numero"])).fetchone()
+        else: d = c.execute("SELECT e.datos FROM impresion i JOIN carta_ext e ON e.juego=i.juego AND e.ext_id=i.ext_id WHERE i.gathers_id=?", (g,)).fetchone()
+        d = json.loads(d[0]) if d and d[0] else {}
+        p = c.execute("SELECT valor FROM precio WHERE impresion_id=? AND moneda=? ORDER BY acabado!='normal', valor LIMIT 1", (g, mon)).fetchone() if g else None
+        precio, moneda = (p[0], mon) if p else (None, None)
+        if precio is None and juego == "mtg":
+            v = pr.centimos(sfx.get((x["set"], x["numero"]), (0, {}))[1].get("eur" if mon == "EUR" else "usd"))
+            precio, moneda = (v, mon) if v is not None else (pr.centimos(d.get("usd")), "USD") if pr.centimos(d.get("usd")) is not None else (None, None)
+        out.append(dict(x, rareza=d.get("r"), precio=precio, moneda=moneda, copias=copias.get((x["set"], x["numero"]) if juego == "mtg" else g, 0)))
+    if sfx: out.sort(key=lambda x: sfx.get((x["set"], x["numero"]), (len(sfx),))[0])   # las que no vienen de Scryfall (solo guardadas), al final
+    return dict(impresiones=out[:limite], total=len(out), sin_red=sin_red, moneda=mon)

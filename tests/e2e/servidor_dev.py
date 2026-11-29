@@ -10,13 +10,17 @@ from fortuna.scryfall import ScryfallNoDisponible
 class Sf:   # sin red: la búsqueda tira de las cartas que ya conoce Fortuna
     def coleccion(self, ids): return [], []
     def autocompletar(self, q): raise ScryfallNoDisponible("sin red (e2e)")
-    def impresiones(self, nombre):   # solo Lightning Bolt (buscador: una carta que no tienes abre la vista ampliada con su precio)
-        if nombre != RAYO["name"]: raise ScryfallNoDisponible("sin red (e2e)")
+    def impresiones(self, nombre):   # buscador: Lightning Bolt (no la tienes) y Giant Growth (4 ediciones, tienes la de BRO); el resto, sin red
+        if nombre not in IMPS: raise ScryfallNoDisponible("sin red (e2e)")
         from fortuna.scryfall import convertir
-        return [dict(convertir(RAYO), _sid=RAYO["id"])]
+        return [dict(convertir(x), _sid=x["id"]) for x in IMPS[nombre]]
 RAYO = dict(object="card", id="d5d5f6a2-0000-4000-8000-00000000b017", name="Lightning Bolt", set="m10", collector_number="146", type_line="Instant",
             mana_cost="{R}", cmc=1, rarity="common", oracle_text="Lightning Bolt deals 3 damage to any target.", color_identity=["R"], colors=["R"],
             prices={"eur": "1.20", "usd": "1.45", "eur_foil": "6.50"})
+IMPS = {"Lightning Bolt": [RAYO], "Giant Growth": [dict(RAYO, id=f"d5d5f6a2-0000-4000-8000-0000000000{i}0", name="Giant Growth", set=s, collector_number=n, mana_cost="{G}",
+                                                         oracle_text="Target creature gets +3/+3 until end of turn.", color_identity=["G"], colors=["G"], prices=p)
+                                                    for i, (s, n, p) in enumerate((("dsc", "180", {"eur": "0.30"}), ("bro", "183", {"eur": "0.10"}), ("m10", "180", {"eur": "0.25"}),
+                                                                                  ("lea", "198", {"usd": "40.00"})))]}   # de juguete: sets y números inventados salvo BRO 183
 d = Path(sys.argv[1]); d.mkdir(exist_ok=True)
 if "riftbound" in os.environ.get("FORTUNA_JUEGOS", ""):   # catálogo de juguete de Riftbound (sin red): el de los tests
     from fortuna import db

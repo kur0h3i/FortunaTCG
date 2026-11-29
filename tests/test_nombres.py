@@ -207,3 +207,36 @@ def test_sin_salida_a_mtgjson_usa_el_atomiccards_copiado_a_mano(c, tmp_path):
     with pytest.raises(nm.NombresError, match="no se pudo leer"): nm.descargar(c, "mtg", t)
     assert nm.estado(c, "mtg")["cartas"] == 1   # se conserva lo anterior
     with pytest.raises(nm.NombresError): nm.descargar(c, "pokemon", cliente=type("Caido", (), {"get": lambda self, url, **k: (_ for _ in ()).throw(rb.NoDisponible("x"))})())
+
+
+def test_todas_las_impresiones_de_una_carta(tmp_path, monkeypatch):
+    """«Crecimiento gigante» -> Giant Growth -> todas sus ediciones (orden de Scryfall: la más nueva primero), con rareza, precio y tus
+    copias; sin red, las guardadas. Riftbound: sus variantes del catálogo local. Pokémon: las de ese nombre."""
+    from tests.test_buscador import SfFalso, carta
+    monkeypatch.setenv("FORTUNA_JUEGOS", "mtg,pokemon,riftbound")
+    falso = SfFalso()
+    falso.prints["Giant Growth"] = [dict(carta("Giant Growth", s, n, rarity=r, prices=p), type_line="Instant") for s, n, r, p in (
+        ("dsc", "180", "common", {"eur": "0.30"}), ("bro", "183", "common", {"eur": "0.10", "usd": "0.12"}), ("lea", "198", "common", {"usd": "40.00"}))]
+    app = crear_app(tmp_path / "f.db", scryfall=sf.Scryfall(transport=falso.transporte(), dormir=lambda s: None), dir_trabajos=tmp_path / "t")
+    with TestClient(app, base_url="http://testserver") as cl:
+        c = db.conectar(tmp_path / "f.db")
+        poner(c, "mtg", "g-gg", "Giant Growth", "bro", "183", 1)
+        for malo in ({}, {"nombre": " "}, {"nombre": "x", "limite": 0}, {"nombre": "x", "juego": "yugioh"}):
+            assert cl.get("/api/buscador/impresiones", params=malo).status_code == 422, malo
+        r = cl.get("/api/buscador/impresiones", params={"nombre": "Giant Growth"}).json()
+        assert [(x["set"], x["numero"], x["copias"], x["rareza"], x["precio"], x["moneda"]) for x in r["impresiones"]] == [
+            ("DSC", "180", 0, "common", 30, "EUR"), ("BRO", "183", 1, "common", 10, "EUR"), ("LEA", "198", 0, "common", 4000, "USD")]
+        assert r["total"] == 3 and r["sin_red"] is False and r["impresiones"][1]["impresion_id"] in ("g-gg", "csv:bro:183")   # la semilla ya tiene BRO 183
+        assert len(cl.get("/api/buscador/impresiones", params={"nombre": "Giant Growth", "limite": 2}).json()["impresiones"]) == 2
+        x = r["impresiones"][0]   # una que no tienes: preparar la guarda y abre la vista ampliada con su precio
+        assert cl.post("/api/cartas/preparar", json={"nombre": "Giant Growth", "set": x["set"], "numero": x["numero"]}).status_code == 200
+        poner(c, "riftbound", "rb:1", "Jinx (Signature)", "ogn", "1", 1, dict(name="Jinx (Signature)", r="Epic"), clave="Jinx")
+        poner(c, "riftbound", "rb:2", "Jinx", "ogn", "2", 0, dict(name="Jinx", r="Rare"), clave="Jinx")
+        r = cl.get("/api/buscador/impresiones", params={"nombre": "Jinx", "juego": "riftbound"}).json()
+        assert [(x["nombre"], x["copias"], x["rareza"]) for x in r["impresiones"]] == [("Jinx (Signature)", 1, "Epic"), ("Jinx", 0, "Rare")]
+    def caida(req): raise httpx.ConnectError("sin red")
+    app = crear_app(tmp_path / "f.db", scryfall=sf.Scryfall(transport=httpx.MockTransport(caida), dormir=lambda s: None), dir_trabajos=tmp_path / "t")
+    with TestClient(app, base_url="http://testserver") as cl:
+        r = cl.get("/api/buscador/impresiones", params={"nombre": "Giant Growth"}).json()
+        assert r["sin_red"] is True and {(x["set"], x["numero"]) for x in r["impresiones"]} >= {("DSC", "180"), ("BRO", "183"), ("LEA", "198")}   # lo guardado
+        assert next(x for x in r["impresiones"] if x["set"] == "DSC")["precio"] == 30   # el precio que guardó preparar

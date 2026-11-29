@@ -938,7 +938,7 @@ fieldset.gx-f[disabled] > :not(legend):not(p) { opacity: .55; }
 }
 .bq { display: grid; gap: var(--s-2); }
 .bq-res { display: grid; gap: 2px; max-height: min(52vh, 34rem); overflow: auto; overscroll-behavior: contain; }
-.bq-res:empty { display: none; }
+.bq-res:empty, .bq-res[hidden] { display: none; }
 .bq-it { width: 100%; justify-content: flex-start; gap: var(--s-3); padding: var(--s-1) var(--s-2); text-align: left; font-weight: 400; min-height: 56px; }
 .bq-it:focus-visible, .bq-it:hover { background: var(--surface-2); }
 .bq-it .imini { width: 40px; }
@@ -956,3 +956,13 @@ fieldset.gx-f[disabled] > :not(legend):not(p) { opacity: .55; }
 .bq-ficha > div { display: grid; gap: var(--s-1); justify-items: start; }
 .bq-b .ic { color: var(--game-accent); }
 .bq-idi .bq-ayuda { flex-basis: 100%; }
+/* impresiones de una carta en el buscador: rejilla de fotos (3 por fila a 390, 6 a 1280), cada una con set·nº, rareza, precio y ×N */
+.bq-carta { display: grid; gap: var(--s-2); justify-items: start; }
+.bq-carta h3 { font: var(--h3); overflow-wrap: anywhere; }
+.bq-imps { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--s-3); max-height: min(56vh, 40rem); overflow: auto; overscroll-behavior: contain; padding: 2px; }
+.bq-imp { width: 100%; display: grid; gap: 2px; justify-items: start; padding: var(--s-1); border: 1px solid transparent; border-radius: var(--rad-sm); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.bq-imp:hover, .bq-imp:focus-visible { background: var(--surface-2); border-color: var(--line-strong); }
+.bq-imp.mia { border-color: var(--ok); }
+.bq-imp .imini, .bq-imp .bq-sin { width: 100%; border-radius: var(--rad-card); }
+.bq-ic { width: 100%; display: flex; justify-content: space-between; gap: var(--s-1); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.bq-imp .small { font-size: var(--t-xs); }

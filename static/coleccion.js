@@ -820,7 +820,7 @@ var LANG = { zhs: 'zh-Hans', zht: 'zh-Hant' };
 function buscador() {
   U = window.FortunaUI; J = U.juego();
   if (BQ.juego !== J.clave) BQ = { juego: J.clave, q: '' };
-  var h = U.h, t = null, seq = 0;
+  var h = U.h, t = null, seq = 0, cartas = [];
   var q = h('input', { id: 'bq', class: 'inp', type: 'search', autocomplete: 'off', spellcheck: 'false', maxlength: '100', enterkeyhint: 'search', value: BQ.q,
     placeholder: J.clave === 'mtg' ? 'p. ej. Rayo, Lightning Bolt, Blitzschlag' : J.clave === 'pokemon' ? 'p. ej. Pikachu, Glurak, Investigación' : 'p. ej. Jinx', 'aria-describedby': 'bq-nota bq-idi', 'aria-controls': 'bq-res', 'data-key': 'bq' });
   var nota = h('p', { id: 'bq-nota', class: 'small', 'aria-live': 'polite' }), idi = h('div', { id: 'bq-idi', class: 'bq-idi small' });
@@ -829,12 +829,12 @@ function buscador() {
   dlg.querySelector('form').classList.add('wide');
   dlg.onclose = function () { var b = document.querySelector('[data-key=buscar]'); if (b) b.focus(); };
   function lista(ev) {   // ↓/↑ entre el campo y los resultados; Enter en el campo elige el primero
-    var bs = [].slice.call(res.querySelectorAll('button')), i = bs.indexOf(document.activeElement);
+    var bs = [].slice.call(dlg.querySelectorAll('#bq-res:not([hidden]) button, .bq-imps button')), i = bs.indexOf(document.activeElement);
     if (ev.key === 'ArrowDown' && bs.length) { ev.preventDefault(); bs[Math.min(i + 1, bs.length - 1)].focus(); }
     else if (ev.key === 'ArrowUp' && i >= 0) { ev.preventDefault(); (i ? bs[i - 1] : q).focus(); }
     else if (ev.key === 'Enter' && ev.target === q && bs.length) { ev.preventDefault(); bs[0].click(); }
   }
-  q.addEventListener('keydown', lista); res.addEventListener('keydown', lista);
+  q.addEventListener('keydown', lista); res.addEventListener('keydown', lista); ficha.addEventListener('keydown', lista);
   function mini(x) {
     if (!x.img) return h('span', { class: 'imini bq-sin', 'aria-hidden': 'true' });
     var m = h('img', { class: 'imini', src: x.img, alt: '', width: '488', height: '680', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
@@ -843,24 +843,25 @@ function buscador() {
   }
   function fila(x, i) {
     var co = x.coincide, sub = [x.tipo, x.set ? x.set + (x.numero ? ' ' + x.numero : '') : null].filter(Boolean).join(' · ');
-    return h('li', null, h('button', { type: 'button', class: 'btn quiet bq-it', 'data-key': 'bq-' + i, onclick: function () { elegir(x); } }, mini(x),
+    return h('li', null, h('button', { type: 'button', class: 'btn quiet bq-it', 'data-key': 'bq-' + i, onclick: function () { impresionesDe(x, i, true); } }, mini(x),
       h('span', { class: 'bq-tx' }, h('b', { translate: 'no', lang: en() }, x.nombre),
         co ? h('span', { class: 'small' }, h('span', { translate: 'no', lang: LANG[co.idioma] || co.idioma || null }, co.nombre), co.idioma ? ' · ' + (IDN[co.idioma] || co.idioma) : '') : null,
         sub ? h('span', { class: 'small', lang: en() }, sub) : null),
       h('span', { class: 'bq-n' + (x.copias ? ' si' : '') }, h('span', { 'aria-hidden': 'true' }, x.copias ? '×' + x.copias : '—'), h('span', { class: 'sr' }, x.copias ? ', tienes ' + x.copias : ', no la tienes'))));
   }
   function buscar() {
-    var v = q.value.trim(), mio = ++seq; BQ.q = v; ficha.textContent = '';
+    var v = q.value.trim(), mio = ++seq; BQ.q = v; ficha.textContent = ''; res.hidden = false;
     if (v.length < 2) { res.textContent = ''; nota.textContent = 'Escribe al menos 2 letras. Da igual el idioma, las tildes o las mayúsculas.'; return; }
     nota.textContent = 'Buscando…';
     U.api('/api/buscador?' + new URLSearchParams({ q: v, juego: J.clave }).toString()).then(function (r) {
       if (mio !== seq) return;
       res.textContent = '';
       if (!r.ok) { nota.textContent = U.errText(r); return; }
-      var cs = r.data.cartas, n = r.data.total; cs.forEach(function (x, i) { res.appendChild(fila(x, i)); });
-      nota.textContent = (n ? (n > cs.length ? 'Las ' + cs.length + ' primeras de ' + n + ' cartas' : U.plural(n, 'carta', 'cartas')) + ': ↓ para recorrerlas, Enter abre la primera.' : 'Ninguna carta coincide con «' + v + '».') +
+      var cs = r.data.cartas, n = r.data.total; cartas = cs; cs.forEach(function (x, i) { res.appendChild(fila(x, i)); });
+      nota.textContent = (n ? (n === 1 ? '1 carta.' : (n > cs.length ? 'Las ' + cs.length + ' primeras de ' + n + ' cartas' : U.plural(n, 'carta', 'cartas')) + ': ↓ para recorrerlas, Enter ve las impresiones de la primera.') : 'Ninguna carta coincide con «' + v + '».') +
         (r.data.sin_red ? ' Sin conexión: solo salen las cartas que Fortuna ya conoce.' : '') + (r.data.aviso ? ' ' + r.data.aviso : '');
       pintaIdi(r.data.nombres);
+      if (n === 1) impresionesDe(cs[0], 0, false);   // una sola carta: sus impresiones directamente (el foco sigue en el campo)
     });
   }
   function pintaIdi(e) {   // qué idiomas valen en este juego y, si se puede, el botón que descarga los nombres traducidos
@@ -881,10 +882,40 @@ function buscador() {
     idi.appendChild(b);
     if (e.ayuda) idi.appendChild(h('p', { class: 'bq-ayuda' }, e.ayuda));
   }
-  function elegir(x) {   // la vista ampliada de siempre; si la carta no está en ninguna colección, Fortuna guarda antes su impresión y su precio
-    if (J.clave === 'riftbound') return x.impresion_id ? ampliarImpresion(x.impresion_id, 'buscar') : fichaCorta(x, []);   // su catálogo ya está en local
+  /* Las impresiones de una carta (todas las ediciones, de la más nueva a la más vieja en Magic), cada una con su foto, set, número, rareza,
+     precio y tus copias; elegir una abre su vista ampliada. Con varias cartas, «Todas las cartas» vuelve a la lista. */
+  function impresionesDe(x, i, foco) {
+    var mio = seq, est = h('p', { class: 'small', 'aria-live': 'polite' }, 'Buscando las impresiones de ' + x.nombre + '…'), grid = h('ul', { class: 'bq-imps', 'aria-label': 'Impresiones de ' + x.nombre });
+    var co = x.coincide, volver = cartas.length > 1 ? U.btn('Todas las cartas (' + cartas.length + ')', { icon: 'back', cls: 'quiet', key: 'bq-volver', on: function () {
+      ficha.textContent = ''; res.hidden = false; var b = res.querySelector('[data-key="bq-' + i + '"]'); (b || q).focus(); } }) : null;
+    res.hidden = true; ficha.textContent = '';   // la carta ya va de cabecera: con varias, «Todas las cartas» vuelve a la lista
+    ficha.appendChild(h('section', { class: 'bq-carta', 'aria-labelledby': 'bq-ft' }, volver,
+      h('h3', { id: 'bq-ft', translate: 'no', lang: en() }, x.nombre),
+      co || x.tipo ? h('p', { class: 'small' }, co ? h('span', { translate: 'no', lang: LANG[co.idioma] || co.idioma || null }, co.nombre + (co.idioma ? ' · ' + (IDN[co.idioma] || co.idioma) : '') + (x.tipo ? ' · ' : '')) : null, x.tipo ? h('span', { lang: en() }, x.tipo) : null) : null,
+      est, grid));
+    var h3 = ficha.querySelector('h3'); h3.setAttribute('tabindex', '-1');
+    if (foco) (volver || h3).focus();
+    U.api('/api/buscador/impresiones?' + new URLSearchParams({ nombre: x.nombre, juego: J.clave }).toString()).then(function (r) {
+      if (mio !== seq) return;
+      if (!r.ok) { est.textContent = U.errText(r); return; }
+      var l = r.data.impresiones, n = r.data.total, mias = l.reduce(function (a, y) { return a + y.copias; }, 0);
+      est.textContent = (n ? U.plural(n, 'impresión', 'impresiones') + (n > l.length ? ' (las ' + l.length + ' más recientes)' : '') + (mias ? ' · tienes ×' + mias : ' · no tienes ninguna') + '. Elige una para verla en grande.'
+        : 'Fortuna no conoce ninguna impresión de ' + x.nombre + '.') + (r.data.sin_red ? ' Sin conexión: solo las que Fortuna ya tenía guardadas.' : '');
+      l.forEach(function (y, j) {
+        var pie = [rareza(y.rareza), y.precio != null ? dinero(y.precio, y.moneda) : null].filter(Boolean).join(' · ');
+        grid.appendChild(h('li', null, h('button', { type: 'button', class: 'bq-imp' + (y.copias ? ' mia' : ''), 'data-key': 'bq-imp-' + j, onclick: function () { abrir(x, y); },
+          'aria-label': x.nombre + ', ' + y.set + ' ' + y.numero + (pie ? ', ' + pie : '') + (y.copias ? ', tienes ' + y.copias : '') },
+          mini(y), h('span', { class: 'bq-ic', 'aria-hidden': 'true' }, h('b', null, y.set + ' ' + y.numero), y.copias ? h('span', { class: 'bq-n si' }, '×' + y.copias) : null),
+          pie ? h('span', { class: 'small', 'aria-hidden': 'true' }, pie) : null)));
+      });
+      if (!l.length) ficha.querySelector('.bq-carta').appendChild(U.btn('Ver la carta', { icon: 'search', key: 'bq-ver', on: function () { abrir(x, null); } }));
+    });
+  }
+  function abrir(x, y) {   // la vista ampliada de siempre; si esa impresión no está guardada, /api/cartas/preparar la guarda con su precio
+    var imp = y ? y.impresion_id : x.impresion_id;
+    if (J.clave === 'riftbound') return imp ? ampliarImpresion(imp, 'buscar') : fichaCorta(x, []);   // su catálogo ya está en local
     nota.textContent = 'Abriendo ' + x.nombre + '…';
-    U.post('/api/cartas/preparar', { juego: J.clave, nombre: x.nombre, set: x.set || null, numero: x.numero || null, impresion_id: x.impresion_id || null }).then(function (r) {
+    U.post('/api/cartas/preparar', { juego: J.clave, nombre: x.nombre, set: (y || x).set || null, numero: (y || x).numero || null, impresion_id: imp || null }).then(function (r) {
       if (!r.ok) return fichaCorta(x, [], U.errText(r));
       if (r.data.sin_red) U.toast('Sin conexión: se ve lo que Fortuna ya tenía guardado (puede faltar el precio).');
       ampliarImpresion(r.data.impresion_id, 'buscar');

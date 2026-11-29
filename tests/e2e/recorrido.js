@@ -569,7 +569,7 @@ const SP = process.argv[2];
     await page.click('[data-key=nav-mas]'); await page.setViewportSize({ width: 1280, height: 900 });
     log('40 reportar: guardado', ref, '· marcado resuelto');
   }
-  { // buscador global de cartas: «/» o el botón de la barra; nombres en otros idiomas (AtomicCards de juguete, sin red); ↓ y Enter abren la vista ampliada
+  { // buscador global de cartas: «/» o el botón de la barra; nombres en otros idiomas (AtomicCards de juguete, sin red); una carta enseña todas sus impresiones; ↓, Enter y Tab abren la vista ampliada
     const CAPB = process.env.CAPTURAS_BUSCADOR || SP + '/shots', U = 'http://127.0.0.1:8121/';
     const espera = (re) => page.waitForFunction(r => new RegExp(r).test(document.querySelector('#bq-nota').innerText) && !/Buscando/.test(document.querySelector('#bq-nota').innerText), re.source);
     await page.goto(U + '#/mtg/coleccion'); await listo();
@@ -577,25 +577,34 @@ const SP = process.argv[2];
     ok(await page.evaluate(() => document.activeElement.id) === 'bq', 'buscador: «/» lo abre con el foco en el campo');
     await page.fill('#bq', 'cola de fenix'); await espera(/Ninguna carta/);
     ok(await page.locator('[data-key=bq-descargar]').count() === 1 && /solo se busca en inglés/.test(await page.locator('#bq-idi').innerText()) && /bloquea mtgjson\.com[\s\S]*cópialo a la carpeta de datos/.test(await page.locator('#bq-idi').innerText()), 'buscador: sin nombres traducidos lo dice y ofrece descargarlos');
-    await page.click('[data-key=bq-descargar]'); await espera(/1 carta:/);
-    const primera = () => page.locator('#bq-res .bq-it >> nth=0').innerText();
+    await page.click('[data-key=bq-descargar]'); await espera(/1 carta\./);
+    const primera = () => page.evaluate(() => (document.querySelector('#bq-res .bq-it') || {}).textContent || '');   // con 1 carta la lista se oculta: textContent
     ok(/Phoenix Down/.test(await primera()) && /Cola de fénix · Español/.test(await primera()) && /×\d/.test(await primera()), 'buscador: «cola de fenix» (sin tilde) encuentra Phoenix Down, con sus copias');
     ok(/además en alemán, español, francés, japonés/.test(await page.locator('#bq-idi').innerText()), 'buscador: dice en qué idiomas busca');
     for (const [q, re] of [['RIESENWUCHS', /Giant Growth[\s\S]*Alemán/], ['巨大化', /Giant Growth[\s\S]*Japonés/], ['giant-growth', /Giant Growth/], ['Rayo', /Lightning Bolt[\s\S]*Español/]]) {
       await page.fill('#bq', q);   // la nota anterior ya dice «carta»: se espera a que el primer resultado cambie
-      ok(await page.waitForFunction(r => { const b = document.querySelector('#bq-res .bq-it'); return b && new RegExp(r).test(b.innerText); }, re.source, { timeout: 5000 }).then(() => true, () => false), 'buscador: ' + q);
+      ok(await page.waitForFunction(r => { const b = document.querySelector('#bq-res .bq-it'); return b && new RegExp(r).test(b.textContent); }, re.source, { timeout: 5000 }).then(() => true, () => false), 'buscador: ' + q);
     }
-    await page.fill('#bq', 'phoenix'); await page.waitForFunction(() => /Phoenix Down/.test((document.querySelector('#bq-res .bq-it') || {}).innerText || ''));
+    // Pedro: «Crecimiento Gigante» debe dar TODAS las ediciones, no solo la que tiene (Scryfall de juguete: 4 impresiones)
+    await page.fill('#bq', 'Crecimiento Gigante'); await page.waitForSelector('.bq-imps .bq-imp >> nth=3');
+    const imps = await page.locator('.bq-imps .bq-imp').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));
+    ok(imps.length === 4 && imps.filter(t => /tienes 1/.test(t)).length === 1 && /BRO 183/.test(imps.find(t => /tienes 1/.test(t))) && imps.every(t => /Común/.test(t)) && imps.filter(t => /€/.test(t)).length >= 3,
+      'buscador: una sola carta enseña todas sus impresiones (rareza, precio y ×N en la que tienes): ' + imps.join(' | '));
+    ok(await page.evaluate(() => document.activeElement.id) === 'bq' && /4 impresiones · tienes ×1/.test(await page.locator('.bq-carta').innerText()), 'buscador: el foco sigue en el campo y dice cuántas hay y cuántas tienes');
+    await fotos('1-impresiones', CAPB);
+    await page.fill('#bq', 'phoenix'); await page.waitForFunction(() => /Phoenix Down/.test((document.querySelector('#bq-res .bq-it') || {}).textContent || ''));
     await fotos('1-resultados', CAPB);
     await page.focus('#bq'); await page.keyboard.press('ArrowDown');
     ok(await page.evaluate(() => document.activeElement.dataset.key) === 'bq-0', 'buscador: ↓ pasa al primer resultado');
-    await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open] .zoom');
+    await page.keyboard.press('Enter'); await page.waitForSelector('.bq-imps .bq-imp');
+    ok(await page.locator('#bq-res').isHidden() && await page.evaluate(() => document.activeElement.dataset.key) === 'bq-volver', 'buscador: Enter enseña sus impresiones, con «Todas las cartas» para volver');
+    await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open] .zoom');
     ok(/Phoenix Down/.test(await page.locator('#dlg-t').innerText()), 'buscador: elegir abre la vista ampliada');
     await fotos('2-ampliada', CAPB);
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
     ok(await page.locator('dialog[open]').count() === 0 && await page.evaluate(() => document.activeElement.dataset.key) === 'buscar', 'buscador: Esc cierra y el foco vuelve al botón de la barra');
-    await page.click('[data-key=buscar]'); await page.fill('#bq', 'blitzschlag'); await page.waitForFunction(() => /Lightning Bolt/.test((document.querySelector('#bq-res .bq-it') || {}).innerText || '')); await page.evaluate(() => { document.getElementById('toast').hidden = true; });   // el «Sin conexión» de Phoenix Down (e2e sin red), no de esta
-    await page.click('[data-key=bq-0]'); await page.waitForSelector('dialog[open] .zoom');
+    await page.click('[data-key=buscar]'); await page.fill('#bq', 'blitzschlag'); await page.waitForSelector('.bq-imps [data-key=bq-imp-0]'); await page.evaluate(() => { document.getElementById('toast').hidden = true; });   // el «Sin conexión» de Phoenix Down (e2e sin red), no de esta
+    await page.click('[data-key=bq-imp-0]'); await page.waitForSelector('dialog[open] .zoom');
     ok(await page.locator('#toast').isHidden(), 'buscador: Lightning Bolt llega de Scryfall (falso): sin aviso de «sin conexión»');
     const zt = await page.locator('dialog .zoom').innerText();
     ok(/Lightning Bolt/.test(await page.locator('#dlg-t').innerText()) && /Normal: 1,20\s€/.test(zt) && /Instant/.test(zt) && /No tienes ningún lote/.test(zt) && await page.locator('[data-key=wmas-z]').count() === 1,
@@ -608,7 +617,7 @@ const SP = process.argv[2];
     for (const j of activos.filter(x => x !== 'mtg')) {   // el mismo buscador en los otros juegos activos, con lo que cada uno tiene
       await page.goto(U + '#/' + j + '/coleccion'); await listo(); await page.click('[data-key=buscar]'); await page.waitForSelector('dialog[open] #bq');
       ok(await page.locator('#bq').inputValue() === '', 'buscador: la búsqueda de otro juego no se arrastra');
-      if (j === 'pokemon') { await page.fill('#bq', 'glurak'); await espera(/carta/).catch(() => {}); if (await page.locator('[data-key=bq-descargar]').count()) { await page.click('[data-key=bq-descargar]'); await espera(/1 carta:/); } ok(/Charizard[\s\S]*Alemán/.test(await primera()), 'buscador Pokémon: «glurak» (alemán) encuentra Charizard'); }
+      if (j === 'pokemon') { await page.fill('#bq', 'glurak'); await espera(/carta/).catch(() => {}); if (await page.locator('[data-key=bq-descargar]').count()) { await page.click('[data-key=bq-descargar]'); await espera(/1 carta\./); } ok(/Charizard[\s\S]*Alemán/.test(await primera()), 'buscador Pokémon: «glurak» (alemán) encuentra Charizard'); }
       else { await page.fill('#bq', (await page.evaluate(() => fetch('/api/constructor/cartas?juego=riftbound&limite=1').then(r => r.json()))).cartas[0].nombre.slice(0, 4).toUpperCase()); await espera(/carta/);
         ok(/solo traen nombres en inglés/.test(await page.locator('#bq-idi').innerText()) && await page.locator('[data-key=bq-descargar]').count() === 0, 'buscador Riftbound: dice que solo hay inglés, sin descarga'); }
       await fotos('4-' + j, CAPB); await page.keyboard.press('Escape');

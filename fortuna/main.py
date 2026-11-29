@@ -463,6 +463,18 @@ def crear_app(ruta_db=None, gathers=None, colecciones=None, scryfall=None, gesto
             return r
         return colecciones_(hacer)
 
+    @app.get("/api/buscador/impresiones")
+    def buscador_impresiones(req: Request, nombre: str = Query(min_length=1, max_length=200), juego: str = Query("mtg", pattern=JUEGO),
+                             limite: int = Query(60, ge=1, le=200), c=C):
+        """Todas las impresiones de una carta del buscador global, con rareza, precio si se conoce y tus copias."""
+        if not nombre.strip(): return error("falta el nombre", 422)
+        def hacer():
+            r = nm.impresiones(c, juego, nombre.strip(), juego_(juego), cliente(req.app, juego), limite)
+            if not imagenes(juego):
+                for x in r["impresiones"]: x["img"] = None
+            return r
+        return colecciones_(hacer)
+
     @app.post("/api/cartas/preparar")
     def cartas_preparar(req: Request, b: Preparar, c=C):
         """Buscador global: deja lista para la vista ampliada una carta que quizá no está en ninguna colección (impresión y precio de la
