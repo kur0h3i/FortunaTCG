@@ -1,0 +1,7 @@
+# App de escritorio (Windows). Instalar desde la raíz del repo:
+#   pip install -r escritorio/requirements-escritorio.txt -c constraints.txt
+-r ../requirements.txt
+pywebview==6.2.1
+pythonnet==3.2.1; sys_platform == "win32"
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10

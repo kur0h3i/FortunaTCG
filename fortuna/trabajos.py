@@ -1,6 +1,6 @@
 """Trabajos en segundo plano: lanza generador/run.py (lista de argumentos, nunca shell=True), uno a la vez, con huella,
 tiempo máximo, cancelar y recuperación tras reinicio."""
-import hashlib, json, shutil, sqlite3, subprocess, sys, threading, time
+import hashlib, json, os, shutil, sqlite3, subprocess, sys, threading, time
 from collections import Counter
 from pathlib import Path
 from . import consistencia as cs, db, disponibilidad as disp, inventario, juegos, mazos as mz, meta as mt, precios as pr, scryfall as sf, vistas
@@ -221,7 +221,8 @@ class Gestor:
             with open(d / "stderr.txt", "w") as err:  # el hijo hereda su copia; la nuestra se cierra aquí
                 proc = subprocess.Popen(self.cmd(formato, d / "entrada.json", d / "salida.json"), cwd=GENERADOR, text=True,
                                         stdout=subprocess.PIPE, stderr=err,
-                                        env={"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "FORTUNA_ENTRADA": str(d / "entrada.json")})
+                                        env={"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "FORTUNA_ENTRADA": str(d / "entrada.json"),
+                                             **{k: os.environ[k] for k in ("SYSTEMROOT",) if k in os.environ}})   # Windows: sin SYSTEMROOT el hijo puede no arrancar
         except OSError as e:
             with c: c.execute("UPDATE trabajo SET estado='fallido', error=?, fin=? WHERE id=?", (f"no arranca: {e}", db.ahora(), id_))
             return dict(c.execute("SELECT * FROM trabajo WHERE id=?", (id_,)).fetchone()), False

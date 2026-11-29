@@ -1,7 +1,9 @@
 """Punto de entrada del subproceso de Fortuna:
   run.py --formato mod|com|std|pio|his|tim|leg|vin|pau|bra|oat --entrada X.json --salida Y.json [--combos WU,BR] [--max-trabajos N]
 Progreso por stdout como líneas JSON {"hecho":12,"total":390}. FORTUNA_ENTRADA debe apuntar a la misma entrada."""
-import argparse, json, os, resource, sys
+import argparse, json, os, sys
+try: import resource
+except ImportError: resource = None   # Windows (app de escritorio): no hay getrusage; el pico de memoria no se mide
 sys.path.insert(0, ".")
 def main():
     p = argparse.ArgumentParser()
@@ -31,7 +33,7 @@ def main():
             if not OPC.get("obligatorias") and not OPC.get("tema"):   # sin cartas obligatorias ni tema: una lista media no los respeta
                 recs += [r for x in META.get("arquetipos") or [] if (r := llenar(x, f))]
     recs = [auto(r) for r in recs]
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    json.dump({"mazos": recs, "rss_max_kb": rss}, open(a.salida, "w"), ensure_ascii=False)
-    print(json.dumps({"fin": True, "mazos": len(recs), "rss_max_kb": rss}), flush=True)
+    rss = {"rss_max_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss} if resource else {}
+    json.dump({"mazos": recs, **rss}, open(a.salida, "w"), ensure_ascii=False)
+    print(json.dumps({"fin": True, "mazos": len(recs), **rss}), flush=True)
 main()

@@ -27,6 +27,8 @@ Hechas con los datos de ejemplo del repositorio (colección sintética y mazos d
 
 ## Instalación con Docker
 
+¿Solo quieres usarla en tu PC con Windows, sin Docker? Hay una **app de escritorio** (un `.exe`): ver [escritorio/LEEME.md](escritorio/LEEME.md).
+
 ```bash
 git clone <url-de-este-repo> fortuna && cd fortuna
 cp .env.example .env            # revisa los valores
